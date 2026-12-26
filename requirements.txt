@@ -1,0 +1,12 @@
+pandas
+pyarrow
+numpy
+scikit-learn
+xgboost
+mlflow
+fastapi
+uvicorn
+streamlit
+requests
+matplotlib
+pytest
