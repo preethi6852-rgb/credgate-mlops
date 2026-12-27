@@ -41,6 +41,7 @@ flowchart TD
 - **Promotion, rollback and audit trail**: aliases in the MLflow registry, with every promoted, rejected and rollback event stored with its metrics and required margin.
 - **Calibration check** (`calibration_check.py`): confirms predicted risk matches actual default rates.
 - **Tests and CI**: 16 tests locally (10 run in GitHub Actions, the 6 data checks need the dataset).
+- - **Automated cycle** (`cycle.py`): one click checks the latest traffic for drift, gets a challenger, compares it on unseen loans, and promotes it only if it passes the gate.
 
 ## Screenshots
 
@@ -49,6 +50,8 @@ flowchart TD
 | ![Monitoring](docs/images/monitoring_shock.png) | ![Registry](docs/images/model_registry.png) |
 
 ![Audit trail](docs/images/history.png)
+
+![Automated cycle](docs/images/automated_cycle.png)
 
 ## Results
 
