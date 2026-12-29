@@ -125,6 +125,15 @@ hr { border-color: var(--sand); }
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
   color: #4A382B; opacity: 1;
 }
+/* stronger green, blue, red and amber message boxes */
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) { background: #C6EBCF; border-left: 7px solid #1B7A38; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) p, [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) span { color: #0B4A1F; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) { background: #CFE0FA; border-left: 7px solid #1F5FBF; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) p, [data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]) span { color: #0E356F; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { background: #F7C9C2; border-left: 7px solid #B3261E; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) p, [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) span { color: #6E120D; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: #FBE3A6; border-left: 7px solid #B7791F; }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) p, [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) span { color: #5C3A05; }
 </style>
 """
 
