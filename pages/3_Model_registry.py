@@ -1,4 +1,4 @@
-"""CredGate website, page 4: Model registry."""
+"""CredGate page 4: Model registry."""
 import json
 import sqlite3
 import subprocess
@@ -9,15 +9,16 @@ import pandas as pd
 import streamlit as st
 
 import registry as reg
+import ui
 
-st.set_page_config(page_title="Model registry - CredGate", page_icon="🗂️", layout="wide")
-st.title("🗂️ Model registry")
-st.caption("Retrain, compare, promote and roll back. A new model only goes live if it beats the "
-           "champion on loans neither model has seen.")
+ui.setup("Model registry", "registry")
+ui.sidebar_status()
+ui.header("Model registry", "Retrain, compare, promote and roll back. A new model only goes live "
+          "if it beats the champion on loans neither model has seen.", "registry")
 
 if "msg" in st.session_state:
     level, text = st.session_state.pop("msg")
-    getattr(st, level)(text)
+    getattr(st, level)(text, icon=ui.ic("ok" if level == "success" else "warn"))
 
 
 def describe(alias: str) -> dict | None:
@@ -37,44 +38,48 @@ def describe(alias: str) -> dict | None:
 
 
 # ---- current state ----
-cols = st.columns(3)
-for col, (label, alias) in zip(cols, [("Champion (live)", "champion"),
-                                       ("Challenger (candidate)", "challenger"),
-                                       ("Previous champion (rollback target)", "previous_champion")]):
+cards = [("Champion (live)", "champion", "champion"),
+         ("Challenger (candidate)", "challenger", "challenger"),
+         ("Previous champion (rollback target)", "previous_champion", "previous")]
+for col, (label, alias, icon_name) in zip(st.columns(3), cards):
     d = describe(alias)
-    col.metric(label, f"v{d['version']}" if d else "none")
-    if d and d["detail"]:
-        col.caption(d["detail"])
+    with col.container(border=True):
+        st.markdown(f"**{ui.ic(icon_name)} {label}**")
+        st.markdown(f"## {'v' + d['version'] if d else 'none'}")
+        if d and d["detail"]:
+            st.caption(d["detail"])
+        elif not d:
+            st.caption("Not set.")
 
 challenger_exists = reg.version_of("challenger") is not None
 previous_exists = reg.version_of("previous_champion") is not None
 
 # ---- 1. train a challenger ----
 st.divider()
-st.subheader("1. Get a challenger")
+st.subheader(f"{ui.ic('train')} 1. Get a challenger")
 left, right = st.columns(2)
-with left:
+with left.container(border=True):
     end = st.date_input("Train on loans issued up to", value=date(2015, 6, 30),
                         min_value=date(2013, 12, 31), max_value=date(2015, 6, 30),
                         help="Capped at 30 Jun 2015 so the model never trains on the holdout "
                              "(Jul to Dec 2015) used for the comparison.")
-    if st.button("Train a new challenger", type="primary"):
+    if st.button("Train a new challenger", type="primary", **ui.kw("train")):
         with st.spinner("Training on fresh data. This takes a few minutes..."):
             proc = subprocess.run([sys.executable, "train.py", "--start", "2012-01-01",
                                    "--end", end.isoformat(), "--alias", "challenger"],
                                   capture_output=True, text=True)
         if proc.returncode != 0:
-            st.error("Training failed.")
+            st.error("Training failed.", icon=ui.ic("error"))
             st.code((proc.stderr or proc.stdout)[-1500:])
         else:
             line = next((x for x in proc.stdout.splitlines() if x.startswith("Registered")), "Done.")
             st.session_state["msg"] = ("success", line)
             st.session_state.pop("cmp", None)
             st.rerun()
-with right:
+with right.container(border=True):
     st.write("Already trained one? Use the newest registered version as the challenger "
              "without retraining.")
-    if st.button("Use newest version as challenger"):
+    if st.button("Use newest version as challenger", **ui.kw("challenger")):
         reg.stage(None)
         st.session_state.pop("cmp", None)
         st.session_state["msg"] = ("success", "Newest version is now the challenger.")
@@ -82,19 +87,19 @@ with right:
 
 # ---- 2. compare and apply the gate ----
 st.divider()
-st.subheader("2. Compare on unseen loans and apply the gate")
+st.subheader(f"{ui.ic('gate')} 2. Compare on unseen loans and apply the gate")
 margin_pct = st.slider("Required PR-AUC improvement (%)", 0.0, 10.0, 2.0, 0.5)
 margin = margin_pct / 100
 
 if not challenger_exists:
-    st.info("No challenger yet. Train one or select one above.")
+    st.info("No challenger yet. Train one or select one above.", icon=ui.ic("info"))
 else:
-    if st.button("Compare champion vs challenger"):
+    if st.button("Compare champion vs challenger", **ui.kw("compare")):
         with st.spinner("Scoring both models on 160k+ loans from Jul to Dec 2015..."):
             try:
                 st.session_state["cmp"] = reg.compare()
             except SystemExit as e:
-                st.error(str(e))
+                st.error(str(e), icon=ui.ic("error"))
 
     cmp = st.session_state.get("cmp")
     if cmp and (cmp["challenger_version"] != reg.version_of("challenger")
@@ -116,10 +121,11 @@ else:
         m3.metric("Holdout loans", f"{cmp['holdout_rows']:,}")
         passes = cmp["pr_auc_gain"] >= margin
         if passes:
-            st.success("The challenger passes the gate.")
+            st.success("The challenger passes the gate.", icon=ui.ic("ok"))
         else:
-            st.warning("The challenger does not improve enough. The champion should stay.")
-        if st.button("Apply the gate (promote only if it passes)"):
+            st.warning("The challenger does not improve enough. The champion should stay.",
+                       icon=ui.ic("warn"))
+        if st.button("Apply the gate (promote only if it passes)", type="primary", **ui.kw("gate")):
             if passes:
                 reg.promote({"margin": margin, **cmp})
                 st.session_state["msg"] = ("success", f"Promoted: champion is now v{cmp['challenger_version']}.")
@@ -132,8 +138,8 @@ else:
 
 # ---- 3. rollback ----
 st.divider()
-st.subheader("3. Safety net")
-if st.button("Roll back to the previous champion", disabled=not previous_exists):
+st.subheader(f"{ui.ic('undo')} 3. Safety net")
+if st.button("Roll back to the previous champion", disabled=not previous_exists, **ui.kw("undo")):
     reg.rollback()
     st.session_state["msg"] = ("success", "Rolled back. The previous champion is live again.")
     st.session_state.pop("cmp", None)
@@ -143,7 +149,7 @@ if not previous_exists:
 
 # ---- history ----
 st.divider()
-st.subheader("History")
+st.subheader(f"{ui.ic('previous')} History")
 con = sqlite3.connect(reg.DB_PATH)
 try:
     ev = pd.read_sql_query("SELECT ts, event, from_version, to_version, details FROM events "
@@ -171,3 +177,5 @@ else:
 
     ev["note"] = ev["details"].map(note)
     st.dataframe(ev[["time", "event", "from_version", "to_version", "note"]], hide_index=True)
+
+ui.next_step("Loan_predictor.py", "score a loan with the live model", "brand")
