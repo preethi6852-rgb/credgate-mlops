@@ -1,6 +1,6 @@
 # CredGate: End-to-End Credit Risk MLOps with PSI Drift Detection and Champion-Challenger Gating
 
-Loan default model with drift detection, retraining, and safe champion-challenger promotion.
+Loan default model with drift detection, retraining, champion-challenger gating and human approval.
 
 ![CI](https://github.com/preethi6852-rgb/credgate-mlops/actions/workflows/ci.yml/badge.svg)
 
@@ -10,7 +10,7 @@ Loan default model with drift detection, retraining, and safe champion-challenge
 
 A credit model works on day one, but borrowers change (incomes, debts, loan sizes) and accuracy quietly decays. Nobody sees an error, so decisions keep being made with a stale model.
 
-CredGate is a small production-style system around a loan default model. It notices when incoming applications stop looking like the training data, trains a challenger, tests it against the live model on loans neither has seen, and **promotes it only if it is clearly better**. Every decision is logged and can be rolled back in one click.
+CredGate is a small production-style system around a loan default model. It notices when incoming applications stop looking like the training data, gets a challenger and tests it against the live model on loans neither has seen. A clearly better challenger is only **recommended**: in the dashboard, **a person approves or declines the promotion**. Decisions are logged, and a promotion can be rolled back in one click.
 
 ## How it works
 
@@ -25,7 +25,9 @@ flowchart TD
     G --> H["drift.py: PSI against 2012-13 reference"]
     H -->|"drift detected"| I["Train challenger on fresher data"]
     I --> J{"Gate: PR-AUC improved by the required margin on unseen 2015 loans?"}
-    J -->|"yes"| K["Promote, reload API, log event"]
+    J -->|"yes"| M{"Human approval: name and reason"}
+    M -->|"approve"| K["Promote, reload API, log event"]
+    M -->|"decline"| N["Champion stays, log event"]
     J -->|"no"| L["Reject, champion stays, log event"]
     K --> D
 ```
@@ -38,10 +40,12 @@ flowchart TD
 - **Drift detection** (`drift.py`): PSI per feature against the 2012-13 reference. A feature is flagged at PSI of 0.2 or more, and drift is declared when at least 20% of features are flagged.
 - **Monitoring dashboard**: PSI chart with the alert line, per-feature detail, and predicted-versus-actual risk once outcomes arrive.
 - **Champion-challenger gate** (`registry.py`): both models are scored on 162,236 unseen loans (Jul-Dec 2015). The challenger must beat the champion's PR-AUC by a configurable margin (default 2%).
-- **Promotion, rollback and audit trail**: aliases in the MLflow registry, with every promoted, rejected and rollback event stored with its metrics and required margin.
+- **Promotion, rollback and audit trail**: aliases in the MLflow registry, with promoted, rejected, declined and rollback events stored. Gate decisions keep their metrics and required margin.
 - **Calibration check** (`calibration_check.py`): confirms predicted risk matches actual default rates.
 - **Tests and CI**: 16 tests locally (10 run in GitHub Actions, the 6 data checks need the dataset).
-- - **Automated cycle** (`cycle.py`): one click checks the latest traffic for drift, gets a challenger, compares it on unseen loans, and promotes it only if it passes the gate.
+- **Automated cycle** (`cycle.py`): one click checks the latest traffic for drift, gets a challenger and compares it on unseen loans. If it passes the gate, it waits for approval.
+- **Human approval** (`approval.py`): the approver's name and reason are required, and are shown in the History. This applies on both the Model registry and Automated cycle pages.
+- **Dashboard design** (`ui.py`): one shared theme with system status in the sidebar, icons, readable tables and a demo path.
 
 ## Screenshots
 
@@ -49,9 +53,13 @@ flowchart TD
 |---|---|
 | ![Monitoring](docs/images/monitoring_shock.png) | ![Registry](docs/images/model_registry.png) |
 
-![Audit trail](docs/images/history.png)
+| Audit trail: who approved what, and why |
+|---|
+| ![Audit trail](docs/images/history.png) |
 
-![Automated cycle](docs/images/automated_cycle.png)
+| Automated cycle with human approval |
+|---|
+| ![Automated cycle](docs/images/automated_cycle.png) |
 
 ## Results
 
@@ -103,16 +111,19 @@ pip install -r requirements.txt
    ```
 4. Open http://localhost:8501.
 
-**Demo flow:** score an applicant, open *Simulate drift* and send `healthy` then `shock` traffic, check *Monitoring*, then in *Model registry* pick a challenger, compare it and apply the gate. Score the same applicant again and note the new model version.
+**Demo flow:** score an applicant, open *Simulate drift* and send `healthy` then `shock` traffic, check *Monitoring*, then run the *Automated cycle*. Enter your name and a reason to approve the promotion. Score the same applicant again and note the new model version, and check the History on *Model registry*.
 
-Command-line equivalents: `python replay_traffic.py --batch shock --n 500`, `python drift.py --batch shock`, `python registry.py evaluate`, `python registry.py rollback`, `python calibration_check.py`, `python -m pytest -v`.
+Command-line tools (`registry.py evaluate` promotes without the approval step): `python replay_traffic.py --batch shock --n 500`, `python drift.py --batch shock`, `python registry.py evaluate`, `python registry.py rollback`, `python calibration_check.py`, `python -m pytest -v`.
 
 ## Project layout
 
 ```
 app.py                  FastAPI prediction service
 Loan_predictor.py       Streamlit page 1: predictor with reason codes
-pages/                  Monitoring, Simulate drift, Model registry pages
+pages/                  Monitoring, Simulate drift, Model registry, Automated cycle pages
+ui.py                   shared theme and sidebar
+approval.py             human approval form
+cycle.py                automated cycle logic
 features.py             shared feature pipeline
 prepare_data.py         data cleaning
 train.py                training and MLflow registration
@@ -127,6 +138,7 @@ tests/                  pytest suite
 ## Design decisions
 
 - **PSI for drift.** A standard stability measure in credit risk, easy to explain and test. The thresholds (0.2 per feature, 20% of features overall) are sensible defaults, not tuned.
+- **A person makes the final call.** The gate produces evidence and a recommendation, because changing a credit model should be a signed-off decision.
 - **PR-AUC for the gate.** Only about 14% of loans default, so accuracy misleads.
 - **A holdout the challenger never trains on.** Training is capped at 30 June 2015, so the Jul-Dec 2015 comparison is fair.
 - **No feature store or orchestrator.** One shared `features.py` gives the same training and serving consistency for 15 features. A feature store and an orchestrator such as Prefect or Airflow are the next step at scale.
@@ -138,6 +150,7 @@ tests/                  pytest suite
 - The simulated downturn changes the inputs but not the real outcomes, so it demonstrates detection and a shift in model outputs, not model failure.
 - The champion improved mainly because the challenger saw about four times more data, including newer borrowers.
 - Single machine, SQLite, no authentication, no scheduled monitoring, and a person clicks to start retraining.
+- Approval is a simple sign-off: the typed name is not verified, there is no separate validator role, and the command line can bypass it.
 - Explanations describe model behaviour, not causes. There is no fairness audit because the data has no protected attributes.
 - Docker packaging is a next step.
 
@@ -152,3 +165,7 @@ Covers feature layout and unseen categories, the drift monitor (quiet when healt
 ## Data
 
 [Lending Club](https://www.kaggle.com/wordsforthewise/lending-club) loan data from Kaggle. Not included in this repository.
+
+## Author
+
+**PREETHI S**
