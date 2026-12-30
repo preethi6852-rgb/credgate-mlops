@@ -1,4 +1,4 @@
-"""Automated cycle: check drift, get a challenger, compare, and promote only if it passes the gate."""
+"""Automated cycle: check drift, get a challenger, compare, and apply the gate."""
 import subprocess
 import sys
 
@@ -7,7 +7,7 @@ from drift import check_drift, load_logged
 
 
 def run_cycle(last_n: int = 500, margin: float = 0.02, train_if_needed: bool = False,
-              train_end: str = "2015-06-30") -> dict:
+              train_end: str = "2015-06-30", require_approval: bool = False) -> dict:
     steps: list[dict] = []
 
     def add(step: str, status: str, detail: str) -> None:
@@ -75,6 +75,11 @@ def run_cycle(last_n: int = 500, margin: float = 0.02, train_if_needed: bool = F
     # 4. the gate
     details = {"margin": margin, "trigger": "automated cycle", "drifted_features": drifted, **cmp}
     if cmp["pr_auc_gain"] >= margin:
+        if require_approval:
+            add("Apply the gate", "ok",
+                f"Passed (required {margin:+.1%}). v{cmp['challenger_version']} is waiting for approval.")
+            return {"outcome": "recommended", "steps": steps, "margin": margin,
+                    "comparison": {"drifted_features": drifted, **cmp}}
         reg.promote(details)
         add("Apply the gate", "ok",
             f"Passed (required {margin:+.1%}). Promoted v{cmp['challenger_version']} and reloaded the API.")

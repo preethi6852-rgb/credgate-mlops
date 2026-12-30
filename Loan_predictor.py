@@ -85,19 +85,18 @@ if submitted:
         risk = result["default_risk"]
         ratio = risk / REFERENCE_RATE
         if ratio < 0.6:
-            band, text, icon = st.success, "Lower than the portfolio average", ui.ic("down")
+            text = "Lower than the portfolio average"
         elif ratio <= 1.5:
-            band, text, icon = st.info, "Around the portfolio average", ui.ic("info")
+            text = "Around the portfolio average"
         else:
-            band, text, icon = st.warning, "Higher than the portfolio average", ui.ic("up")
+            text = "Higher than the portfolio average"
 
         with st.container(border=True):
-            r1, r2, r3 = st.columns([1, 1, 1.6])
+            r1, r2 = st.columns(2)
             r1.metric("Estimated default risk", f"{risk:.1%}")
             r2.metric("Scored by model version", result["model_version"])
-            with r3:
-                band(f"{text}. About 14% of loans in the 2012-15 training data defaulted.", icon=icon)
             st.progress(min(risk, 1.0))
+            st.caption(f"{text}. About 14% of loans in the 2012-15 training data defaulted.")
 
         reasons = result.get("reasons") or {}
         raises = [r for r in reasons.get("raises_risk", []) if r["influence"] >= 0.01]

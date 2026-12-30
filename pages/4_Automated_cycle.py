@@ -2,19 +2,24 @@
 import streamlit as st
 
 import ui
+from approval import approval_panel
 from cycle import run_cycle
 
 ui.setup("Automated cycle", "cycle")
 ui.sidebar_status()
-ui.header("Automated cycle", "One click runs the whole loop: check the latest traffic for drift, "
-          "get a challenger, compare it with the champion on unseen loans, and promote it only "
-          "if it passes the gate.", "cycle")
+ui.header("Automated cycle", "One click checks the latest traffic for drift, gets a challenger and "
+          "compares it with the champion on unseen loans. If it passes the gate, a person decides "
+          "whether to promote it.", "cycle")
+
+if "msg" in st.session_state:
+    level, text = st.session_state.pop("msg")
+    getattr(st, level)(text, icon=ui.ic("ok" if level == "success" else "warn"))
 
 # how it works, at a glance
 steps_info = [("monitor", "1. Check drift", "Compare the latest traffic with the training data."),
               ("challenger", "2. Get a challenger", "Use a newer model, or train one."),
               ("compare", "3. Compare", "Score both models on loans neither has seen."),
-              ("gate", "4. Apply the gate", "Promote only if it clearly wins.")]
+              ("gate", "4. Gate and approval", "Recommend a clear winner, then a person approves.")]
 for col, (icon_name, title, text) in zip(st.columns(4), steps_info):
     with col.container(border=True):
         st.markdown(f"**{ui.ic(icon_name)} {title}**")
@@ -29,8 +34,12 @@ with st.container(border=True):
 
 if run:
     with st.spinner("Running the cycle..."):
-        result = run_cycle(last_n=last_n, margin=margin_pct / 100, train_if_needed=train_if_needed)
+        st.session_state["cycle_result"] = run_cycle(
+            last_n=last_n, margin=margin_pct / 100, train_if_needed=train_if_needed,
+            require_approval=True)
 
+result = st.session_state.get("cycle_result")
+if result:
     st.subheader(f"{ui.ic('list')} What the cycle did")
     for s in result["steps"]:
         if s["status"] == "ok":
@@ -42,9 +51,13 @@ if run:
         show(f"**{s['step']}:** {s['detail']}", icon=icon)
 
     outcome = result["outcome"]
-    if outcome == "promoted":
-        st.success("A better model was found and promoted. Score a loan on the predictor page "
-                   "to see the new version serving.", icon=ui.ic("champion"))
+    if outcome == "recommended":
+        with st.container(border=True):
+            approval_panel(result["comparison"], result["margin"], "automated cycle", "cycle")
+    elif outcome == "decided":
+        level, text = result["final"]
+        getattr(st, level)(f"**Cycle complete.** {text}",
+                           icon=ui.ic("champion" if level == "success" else "warn"))
     elif outcome == "rejected":
         st.warning("The challenger did not clear the gate. The champion stays live.", icon=ui.ic("warn"))
     elif outcome in ("no_drift", "no_traffic", "no_challenger"):
@@ -52,4 +65,4 @@ if run:
     else:
         st.error("The cycle hit an error. See the step above.", icon=ui.ic("error"))
 
-ui.next_step("Loan_predictor.py", "score the same loan and see the new model version", "brand")
+ui.next_step("Loan_predictor.py", "score the same loan and see which model version is live", "brand")

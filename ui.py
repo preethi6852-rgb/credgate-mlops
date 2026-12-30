@@ -44,6 +44,9 @@ _ICONS = {
     "loan": ("account_balance", "🏦"),
     "credit": ("credit_score", "💳"),
     "list": ("fact_check", "📋"),
+    "person": ("person", "👤"),
+    "approve": ("check_circle", "✅"),
+    "decline": ("cancel", "✖️"),
 }
 
 
